@@ -1,4 +1,58 @@
-const NAME='betjeman-park-5268919fd18ca11f';const ASSETS=["index.html", "settings.json", "plotly.min.js", "regional.png", "manifest.json", "icon-192.png", "icon-512.png", "figure-native.json", "mode-native-0.json", "mode-native-1.json", "mode-native-2.json", "mode-native-3.json", "mode-native-4.json", "mode-native-5.json", "figure-linear.json", "mode-linear-0.json", "mode-linear-1.json", "mode-linear-2.json", "mode-linear-3.json", "mode-linear-4.json", "mode-linear-5.json", "figure-cubic.json", "mode-cubic-0.json", "mode-cubic-1.json", "mode-cubic-2.json", "mode-cubic-3.json", "mode-cubic-4.json", "mode-cubic-5.json"];
-self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(NAME);await c.addAll(ASSETS.map(x=>new Request(x,{cache:'reload'})));await self.skipWaiting()})()));
-self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('betjeman-park-')&&k!==NAME)await caches.delete(k);await self.clients.claim()})()));
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith((async()=>{const c=await caches.open(NAME);if(e.request.mode==='navigate')return (await c.match('index.html'))||fetch(e.request);return (await c.match(e.request))||fetch(e.request)})())});
+'use strict';
+// Change this name whenever the cached terrain assets or site code change.
+const NAME = 'betjeman-park-drone-v1';
+const ASSETS = [
+  'index.html', 'settings.json', 'plotly.min.js', 'regional.png',
+  'manifest.json', 'icon-192.png', 'icon-512.png',
+  ...['native', 'linear', 'cubic'].flatMap(type => [
+    `figure-${type}.json`,
+    ...Array.from({ length: 6 }, (_, n) => `mode-${type}-${n}.json`)
+  ])
+];
+const base = self.registration.scope;
+const cachedURLs = new Set(ASSETS.map(asset => new URL(asset, base).href));
+const indexURL = new URL('index.html', base).href;
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(NAME);
+    await cache.addAll(ASSETS.map(asset => new Request(new URL(asset, base), { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith('betjeman-park-') && key !== NAME) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || !url.href.startsWith(base)) return;
+  // Never precache or intercept the large drone model; the browser loads it on demand.
+  if (url.pathname.toLowerCase().endsWith('.glb')) return;
+  if (request.mode === 'navigate' && (url.pathname === new URL(base).pathname || url.pathname === new URL(indexURL).pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(NAME);
+      // Network first for HTML so deployments become visible without clearing storage.
+      try {
+        const response = await fetch(request, { cache: 'no-cache' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        try { await cache.put(indexURL, response.clone()); } catch (_) { /* offline cache may be full */ }
+        return response;
+      } catch (error) {
+        return (await cache.match(indexURL)) || Response.error();
+      }
+    })());
+    return;
+  }
+  if (!cachedURLs.has(url.href)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(NAME);
+    return (await cache.match(request)) || fetch(request);
+  })());
+});

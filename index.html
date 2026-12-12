@@ -1,64 +1,347 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><title>Betjeman Park</title><script src="plotly.min.js"></script><style>
-*{box-sizing:border-box}body{margin:0;font:15px system-ui;background:white;display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}header,nav{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:6px;background:#eef1eb}button,select{font:inherit;min-height:44px;padding:6px 12px;border:1px solid #aab4a7;border-radius:8px;background:white;color:#243a25}button.active{background:#385b32;color:white}main{flex:1;min-height:0;position:relative}#plot,#region{position:absolute;inset:0}#region{overflow:auto;touch-action:pan-x pan-y;text-align:center}#region img{max-width:100%;max-height:100%;object-fit:contain}#plot{touch-action:none}footer{text-align:center;font-size:11px;padding:5px;background:#385b32;color:white}[hidden]{display:none!important}
-</style></head><body><header><button id="regionalTab">Regional overview</button><button id="parkTab" class="active">Park detail</button></header><main><div id="region" hidden><img id="map" src="regional.png" alt="Labelled regional terrain map"></div><div id="plot"></div></main><nav id="controls"><select id="dataset" aria-label="Terrain resolution"></select><select id="mode" aria-label="Colour mode"></select><select id="exag" aria-label="Vertical exaggeration"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select><button id="pan" class="active">Pan</button><button id="orbit">Rotate</button><button id="plus">+</button><button id="minus">−</button><button id="plan">Plan</button><button id="reset">Reset</button><button id="contour">Contours</button></nav><nav id="mapControls" hidden><button id="mapPlus">Map +</button><button id="mapMinus">Map −</button><button id="mapReset">Fit map</button></nav><footer id="status">Loading viewer…</footer><script>
-const $=id=>document.getElementById(id); const gd=$('plot'); let settings,ready=false,contours=false,mapScale=1; const attribution='Environment Agency LiDAR 2022 | © OpenStreetMap contributors';
-async function load(name){const r=await fetch(name);if(!r.ok)throw Error(name+' '+r.status);return r.json()}
-function status(s){$('status').textContent=s+' | Interpolation v4 | '+attribution}
-function view(park){$('plot').hidden=!park;$('region').hidden=park;$('controls').hidden=!park;$('mapControls').hidden=park;$('parkTab').classList.toggle('active',park);$('regionalTab').classList.toggle('active',!park);if(park&&ready)requestAnimationFrame(()=>Plotly.Plots.resize(gd))}
-$('parkTab').onclick=()=>view(true);$('regionalTab').onclick=()=>view(false);
-function mapZoom(f){mapScale=Math.max(1,Math.min(5,mapScale*f));const img=$('map');img.style.maxWidth=mapScale===1?'100%':'none';img.style.maxHeight=mapScale===1?'100%':'none';img.style.width=mapScale===1?'auto':($('region').clientWidth*mapScale)+'px'}
-$('mapPlus').onclick=()=>mapZoom(1.4);$('mapMinus').onclick=()=>mapZoom(1/1.4);$('mapReset').onclick=()=>{mapScale=1;mapZoom(1)};
-function camera(){const scene=gd._fullLayout.scene;const live=scene._scene;const c=live&&typeof live.getCamera==='function'?live.getCamera():scene.camera;return JSON.parse(JSON.stringify(c))}
-function perspective(c){c.projection={type:'perspective'};return c}
-function scaledCamera(c,f){const e=c.eye,d=Math.hypot(e.x,e.y,e.z);if(!Number.isFinite(d)||d<1e-8)throw Error('Invalid camera distance');const k=Math.max(.15,Math.min(12,d*f))/d;c.eye={x:e.x*k,y:e.y*k,z:e.z*k};return perspective(c)}
-function nav(mode){if(!ready)return;Plotly.relayout(gd,{'scene.dragmode':mode});$('pan').classList.toggle('active',mode==='pan');$('orbit').classList.toggle('active',mode==='orbit')}
-function zoom(f){if(!ready)return;try{sendPinch(scaledCamera(pinchNext||camera(),f))}catch(e){status('Zoom error: '+e.message)}}
-$('pan').onclick=()=>nav('pan');$('orbit').onclick=()=>nav('orbit');$('plus').onclick=()=>zoom(.8);$('minus').onclick=()=>zoom(1.25);
-$('plan').onclick=()=>{if(!ready)return;const c=camera();c.eye={x:0,y:0,z:Math.hypot(c.eye.x,c.eye.y,c.eye.z)};c.up={x:0,y:1,z:0};Plotly.relayout(gd,{'scene.camera':c});nav('pan')};$('reset').onclick=()=>{if(ready){Plotly.relayout(gd,{'scene.camera':settings.camera});nav('pan')}};
-$('exag').onchange=()=>{if(ready)Plotly.relayout(gd,{'scene.aspectratio':{...settings.aspect,z:settings.aspect.z*Number($('exag').value)}})};
-$('contour').onclick=()=>{if(ready){contours=!contours;Plotly.restyle(gd,{'contours.z.show':contours,'contours.z.usecolormap':true,'contours.z.project.z':true},[0]);$('contour').classList.toggle('active',contours)}};
-let selection=0;$('mode').onchange=async()=>{const token=++selection;try{const m=await load(settings.modes[$('mode').value]);if(token!==selection)return;const update={};for(const [k,v] of Object.entries(m))update[k]=[v];Plotly.restyle(gd,update,[0])}catch(e){status('Colour mode failed: '+e.message)}};
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <title>Betjeman Park</title>
+  <script src="plotly.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px system-ui; background: white; display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    header, nav { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 6px; background: #eef1eb; }
+    button, select { font: inherit; min-height: 44px; padding: 6px 12px; border: 1px solid #aab4a7; border-radius: 8px; background: white; color: #243a25; }
+    button.active { background: #385b32; color: white; }
+    button:disabled { opacity: .55; }
+    main { flex: 1; min-height: 0; position: relative; }
+    #plot, #region, #dronePanel { position: absolute; inset: 0; }
+    #region { overflow: auto; touch-action: pan-x pan-y; text-align: center; }
+    #region img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    #plot { touch-action: none; }
+    #dronePanel { background: #e9ede7; }
+    #droneViewer { display: block; width: 100%; height: 100%; }
+    #droneMessage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(90%, 420px); text-align: center; background: #fff; color: #243a25; padding: 16px; border-radius: 10px; pointer-events: none; }
+    footer { text-align: center; font-size: 11px; padding: 5px; background: #385b32; color: white; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header aria-label="Viewing mode">
+    <button id="regionalTab" aria-pressed="false">Regional overview</button>
+    <button id="parkTab" class="active" aria-pressed="true">Park detail</button>
+    <button id="droneTab" aria-pressed="false">Drone 3D Model</button>
+  </header>
+  <main>
+    <div id="region" hidden><img id="map" src="regional.png" alt="Labelled regional terrain map"></div>
+    <div id="plot"></div>
+    <div id="dronePanel" hidden>
+      <model-viewer id="droneViewer" alt="Photogrammetric 3D model of the Betjeman Park stream" camera-controls touch-action="none" camera-orbit="45deg 55deg 105%" interaction-prompt="none" shadow-intensity="0"></model-viewer>
+      <div id="droneMessage" role="status">Loading drone viewer…</div>
+    </div>
+  </main>
+  <nav id="controls" aria-label="Terrain controls">
+    <select id="dataset" aria-label="Terrain resolution"></select>
+    <select id="mode" aria-label="Colour mode"></select>
+    <select id="exag" aria-label="Vertical exaggeration"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select>
+    <button id="pan" class="active">Pan</button><button id="orbit">Rotate</button>
+    <button id="plus">+</button><button id="minus">−</button><button id="plan">Plan</button><button id="reset">Reset</button><button id="contour">Contours</button>
+  </nav>
+  <nav id="mapControls" hidden aria-label="Regional map controls"><button id="mapPlus">Map +</button><button id="mapMinus">Map −</button><button id="mapReset">Fit map</button></nav>
+  <nav id="droneControls" hidden aria-label="Drone model controls"><button id="droneReset" disabled>Reset view</button><button id="dronePlan" disabled>Plan view</button><button id="droneRotate" disabled aria-pressed="false">Auto rotate</button><button id="droneRetry" hidden>Retry</button></nav>
+  <footer id="status" aria-live="polite">Loading viewer…</footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const gd = $('plot');
+const viewer = $('droneViewer');
+const attribution = 'Environment Agency LiDAR 2022 | © OpenStreetMap contributors';
+const MODEL_URL = './stream.glb';
+const VIEWER_LIBRARY = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js';
+const DEFAULT_ORBIT = '45deg 55deg 105%';
+let settings, catalog, ready = false, contours = false, mapScale = 1;
+let switching = false, selection = 0, currentView = 'park';
+let terrainStatus = 'Loading terrain…', droneStatus = 'Drone model not loaded';
+let droneLoading = false, droneReady = false, libraryPromise;
+let terrainInitPromise;
 
-// Explicit two-finger pinch handling, independent of Plotly drag mode.
-function installPinch(el, apply, begin, finish){
- let active=false, blocked=false, start=0, pending=1, frame=0;
- const distance=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
- function stop(e){if(e.cancelable)e.preventDefault();e.stopImmediatePropagation()}
- function flush(){frame=0;apply(pending)}
- el.addEventListener('touchstart',e=>{
-  if(e.touches.length>=2){stop(e);if(!active){active=true;blocked=true;start=Math.max(1,distance(e.touches));begin();}}
-  else if(blocked)stop(e);
- },{capture:true,passive:false});
- el.addEventListener('touchmove',e=>{
-  if(active&&e.touches.length>=2){stop(e);pending=Math.max(.05,Math.min(20,distance(e.touches)/start));if(!frame)frame=requestAnimationFrame(flush)}
-  else if(blocked)stop(e);
- },{capture:true,passive:false});
- function end(e){if(!blocked)return;stop(e);if(active&&e.touches.length<2){if(frame){cancelAnimationFrame(frame);flush()}active=false;finish();}if(!e.touches.length)blocked=false;}
- el.addEventListener('touchend',end,{capture:true,passive:false});el.addEventListener('touchcancel',end,{capture:true,passive:false});
- for(const name of ['gesturestart','gesturechange','gestureend'])el.addEventListener(name,stop,{capture:true,passive:false});
+async function load(name) {
+  const response = await fetch(name);
+  if (!response.ok) throw new Error(name + ' ' + response.status);
+  return response.json();
 }
-let pinchCamera=null, pinchBusy=false, pinchNext=null;
-function sendPinch(c){pinchNext=c;if(pinchBusy)return;pinchBusy=true;(async()=>{try{while(pinchNext){const next=pinchNext;pinchNext=null;await Plotly.relayout(gd,{'scene.camera':next})}}finally{pinchBusy=false}})().catch(e=>status('Camera update failed: '+e.message))}
-installPinch(gd,ratio=>{if(!pinchCamera)return;const c=JSON.parse(JSON.stringify(pinchCamera));sendPinch(scaledCamera(c,1/ratio))},()=>{pinchCamera=ready?camera():null; // release any native single-finger drag
- if(ready)document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
-},()=>{pinchCamera=null});
-let mapStart=1;
-installPinch($('region'),ratio=>mapZoom(mapStart*ratio/mapScale),()=>{mapStart=mapScale},()=>{});
+function renderStatus() {
+  $('status').textContent = currentView === 'drone'
+    ? droneStatus + ' | Drone photogrammetry · Not georeferenced'
+    : (currentView === 'region' ? 'Regional overview' : terrainStatus) + ' | Interpolation v4 | ' + attribution;
+}
+function status(message) { terrainStatus = message; renderStatus(); }
+function setDroneStatus(message, showOverlay = false) {
+  droneStatus = message;
+  $('droneMessage').textContent = message;
+  $('droneMessage').hidden = !showOverlay;
+  renderStatus();
+}
+function showView(name) {
+  currentView = name;
+  for (const [view, panel, controls, tab] of [
+    ['park', 'plot', 'controls', 'parkTab'],
+    ['region', 'region', 'mapControls', 'regionalTab'],
+    ['drone', 'dronePanel', 'droneControls', 'droneTab']
+  ]) {
+    const active = view === name;
+    $(panel).hidden = $(controls).hidden = !active;
+    $(tab).classList.toggle('active', active);
+    $(tab).setAttribute('aria-pressed', String(active));
+  }
+  if (name !== 'drone') stopRotation();
+  if (name === 'park') {
+    if (ready) requestAnimationFrame(() => Plotly.Plots.resize(gd));
+    else initTerrain();
+  }
+  if (name === 'drone') startDrone();
+  renderStatus();
+}
+$('parkTab').onclick = () => showView('park');
+$('regionalTab').onclick = () => showView('region');
+$('droneTab').onclick = () => showView('drone');
 
-let catalog, switching=false;
-async function switchTerrain(key){
- if(switching)return; switching=true; ready=false; $('dataset').disabled=true; $('mode').disabled=true;
- try{
-  const next=catalog[key]; const previous=$('mode').value;
-  const name=next.modes[previous]?previous:Object.keys(next.modes)[0];
-  const [f,m]=await Promise.all([load(next.figure),load(next.modes[name])]);
-  Object.assign(f.data[0],m); settings=next; perspective(settings.camera); f.layout.scene.camera=perspective(f.layout.scene.camera);
-  f.layout.scene.aspectratio={...settings.aspect,z:settings.aspect.z*Number($('exag').value)};
-  Plotly.purge(gd); await Plotly.newPlot(gd,f.data,f.layout,{responsive:true,displaylogo:false,scrollZoom:true,displayModeBar:false});
-  $('mode').replaceChildren(); for(const name of Object.keys(next.modes))$('mode').add(new Option(name,name)); $('mode').value=name;
-  contours=false; $('contour').classList.remove('active'); ready=true; nav('pan'); status('Terrain loaded: '+next.label);
- }catch(e){status('Terrain load failed: '+e.message)}finally{switching=false;$('dataset').disabled=false;$('mode').disabled=false}
+// Load the WebGL viewer and GLB only when the drone tab is opened.
+function loadViewerLibrary() {
+  if (customElements.get('model-viewer')) return Promise.resolve();
+  if (!libraryPromise) {
+    libraryPromise = import(VIEWER_LIBRARY)
+      .then(() => customElements.whenDefined('model-viewer'))
+      .catch(error => { libraryPromise = null; throw error; });
+  }
+  return libraryPromise;
 }
-$('dataset').onchange=()=>switchTerrain($('dataset').value);
-async function init(){try{catalog=(await load('settings.json')).datasets;for(const [key,d] of Object.entries(catalog))$('dataset').add(new Option(d.label,key));await switchTerrain(Object.keys(catalog)[0]);if('serviceWorker' in navigator){const reg=await navigator.serviceWorker.register('service-worker.js',{updateViaCache:'none'});await navigator.serviceWorker.ready;await reg.update().catch(()=>{});const check=()=>{if(navigator.serviceWorker.controller)status('Offline viewer ready')};navigator.serviceWorker.addEventListener('controllerchange',check);check()}}catch(e){status('Error: '+e.message)}}init();window.addEventListener('resize',()=>{if(ready&&!gd.hidden)Plotly.Plots.resize(gd)});
-</script></body></html>
+function enableDroneControls(enabled) {
+  for (const id of ['droneReset', 'dronePlan', 'droneRotate']) $(id).disabled = !enabled;
+}
+function stopRotation() {
+  viewer.removeAttribute('auto-rotate');
+  $('droneRotate').classList.remove('active');
+  $('droneRotate').setAttribute('aria-pressed', 'false');
+}
+async function startDrone() {
+  if (droneLoading || droneReady) return;
+  droneLoading = true;
+  $('droneRetry').hidden = true;
+  enableDroneControls(false);
+  setDroneStatus('Loading drone viewer…', true);
+  try {
+    await loadViewerLibrary();
+    setDroneStatus('Loading stream.glb…', true);
+    viewer.removeAttribute('src');
+    viewer.setAttribute('src', MODEL_URL);
+  } catch (error) {
+    droneLoading = false;
+    setDroneStatus('Could not load the 3D viewer. Check your internet connection and retry.', true);
+    $('droneRetry').hidden = false;
+    console.error(error);
+  }
+}
+viewer.addEventListener('progress', event => {
+  if (droneReady || !droneLoading) return;
+  const progress = Math.round(100 * event.detail.totalProgress);
+  setDroneStatus('Loading drone model… ' + progress + '%', true);
+});
+viewer.addEventListener('load', () => {
+  droneLoading = false;
+  droneReady = true;
+  $('droneRetry').hidden = true;
+  enableDroneControls(true);
+  setDroneStatus('Drag to rotate · Scroll or pinch to zoom · Right-drag or two-finger drag to pan');
+});
+viewer.addEventListener('error', event => {
+  droneLoading = droneReady = false;
+  enableDroneControls(false);
+  stopRotation();
+  setDroneStatus('Unable to display the model. Check that stream.glb is uploaded, valid and small enough for this device.', true);
+  $('droneRetry').hidden = false;
+  console.error('Drone model error', event.detail);
+});
+$('droneRetry').onclick = startDrone;
+function droneCamera(orbit) {
+  if (!droneReady) return;
+  stopRotation();
+  viewer.cameraTarget = 'auto auto auto';
+  viewer.fieldOfView = 'auto';
+  viewer.cameraOrbit = orbit;
+  viewer.jumpCameraToGoal();
+}
+$('droneReset').onclick = () => droneCamera(DEFAULT_ORBIT);
+$('dronePlan').onclick = () => droneCamera('0deg 0deg 105%');
+$('droneRotate').onclick = () => {
+  const active = !viewer.hasAttribute('auto-rotate');
+  viewer.toggleAttribute('auto-rotate', active);
+  $('droneRotate').classList.toggle('active', active);
+  $('droneRotate').setAttribute('aria-pressed', String(active));
+};
+
+// Regional map navigation.
+function mapZoom(factor) {
+  mapScale = Math.max(1, Math.min(5, mapScale * factor));
+  const img = $('map');
+  img.style.maxWidth = img.style.maxHeight = mapScale === 1 ? '100%' : 'none';
+  img.style.width = mapScale === 1 ? 'auto' : ($('region').clientWidth * mapScale) + 'px';
+}
+$('mapPlus').onclick = () => mapZoom(1.4);
+$('mapMinus').onclick = () => mapZoom(1 / 1.4);
+$('mapReset').onclick = () => { mapScale = 1; mapZoom(1); };
+
+// Existing terrain camera and display controls.
+const clone = value => JSON.parse(JSON.stringify(value));
+function camera() {
+  const scene = gd._fullLayout.scene;
+  return clone(scene._scene && typeof scene._scene.getCamera === 'function' ? scene._scene.getCamera() : scene.camera);
+}
+function perspective(c) { c.projection = { type: 'perspective' }; return c; }
+function scaledCamera(c, factor) {
+  const e = c.eye;
+  const distance = Math.hypot(e.x, e.y, e.z);
+  if (!Number.isFinite(distance) || distance < 1e-8) throw new Error('Invalid camera distance');
+  const k = Math.max(.15, Math.min(12, distance * factor)) / distance;
+  c.eye = { x: e.x * k, y: e.y * k, z: e.z * k };
+  return perspective(c);
+}
+function nav(mode) {
+  if (!ready) return;
+  Plotly.relayout(gd, { 'scene.dragmode': mode });
+  $('pan').classList.toggle('active', mode === 'pan');
+  $('orbit').classList.toggle('active', mode === 'orbit');
+}
+function zoom(factor) {
+  if (!ready) return;
+  try { sendPinch(scaledCamera(pinchNext || camera(), factor)); }
+  catch (error) { status('Zoom error: ' + error.message); }
+}
+$('pan').onclick = () => nav('pan');
+$('orbit').onclick = () => nav('orbit');
+$('plus').onclick = () => zoom(.8);
+$('minus').onclick = () => zoom(1.25);
+$('plan').onclick = () => {
+  if (!ready) return;
+  const c = camera();
+  c.eye = { x: 0, y: 0, z: Math.hypot(c.eye.x, c.eye.y, c.eye.z) };
+  c.up = { x: 0, y: 1, z: 0 };
+  Plotly.relayout(gd, { 'scene.camera': c }); nav('pan');
+};
+$('reset').onclick = () => { if (ready) { Plotly.relayout(gd, { 'scene.camera': settings.camera }); nav('pan'); } };
+$('exag').onchange = () => { if (ready) Plotly.relayout(gd, { 'scene.aspectratio': { ...settings.aspect, z: settings.aspect.z * Number($('exag').value) } }); };
+$('contour').onclick = () => {
+  if (!ready) return;
+  contours = !contours;
+  Plotly.restyle(gd, { 'contours.z.show': contours, 'contours.z.usecolormap': true, 'contours.z.project.z': true }, [0]);
+  $('contour').classList.toggle('active', contours);
+};
+$('mode').onchange = async () => {
+  if (!ready) return;
+  const token = ++selection;
+  try {
+    const mode = await load(settings.modes[$('mode').value]);
+    if (token !== selection || !ready) return;
+    const update = Object.fromEntries(Object.entries(mode).map(([key, value]) => [key, [value]]));
+    await Plotly.restyle(gd, update, [0]);
+  } catch (error) { status('Colour mode failed: ' + error.message); }
+};
+
+// Preserve the explicit two-finger zoom behaviour of the existing site.
+function installPinch(element, apply, begin, finish) {
+  let active = false, blocked = false, start = 0, pending = 1, frame = 0;
+  const distance = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  function stop(event) { if (event.cancelable) event.preventDefault(); event.stopImmediatePropagation(); }
+  function flush() { frame = 0; apply(pending); }
+  element.addEventListener('touchstart', event => {
+    if (event.touches.length >= 2) {
+      stop(event);
+      if (!active) { active = blocked = true; start = Math.max(1, distance(event.touches)); pending = 1; begin(); }
+    } else if (blocked) stop(event);
+  }, { capture: true, passive: false });
+  element.addEventListener('touchmove', event => {
+    if (active && event.touches.length >= 2) {
+      stop(event); pending = Math.max(.05, Math.min(20, distance(event.touches) / start));
+      if (!frame) frame = requestAnimationFrame(flush);
+    } else if (blocked) stop(event);
+  }, { capture: true, passive: false });
+  function end(event) {
+    if (!blocked) return;
+    stop(event);
+    if (active && event.touches.length < 2) { if (frame) { cancelAnimationFrame(frame); flush(); } active = false; finish(); }
+    if (!event.touches.length) blocked = false;
+  }
+  for (const type of ['touchend', 'touchcancel']) element.addEventListener(type, end, { capture: true, passive: false });
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) element.addEventListener(type, stop, { capture: true, passive: false });
+}
+let pinchCamera = null, pinchBusy = false, pinchNext = null;
+function sendPinch(c) {
+  pinchNext = c;
+  if (pinchBusy) return;
+  pinchBusy = true;
+  (async () => {
+    try { while (pinchNext) { const next = pinchNext; pinchNext = null; await Plotly.relayout(gd, { 'scene.camera': next }); } }
+    finally { pinchBusy = false; }
+  })().catch(error => status('Camera update failed: ' + error.message));
+}
+installPinch(gd, ratio => { if (pinchCamera) sendPinch(scaledCamera(clone(pinchCamera), 1 / ratio)); }, () => {
+  pinchCamera = ready ? camera() : null;
+  if (ready) document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+}, () => { pinchCamera = null; });
+let mapStart = 1;
+installPinch($('region'), ratio => mapZoom(mapStart * ratio / mapScale), () => { mapStart = mapScale; }, () => {});
+
+async function switchTerrain(key) {
+  if (switching) return;
+  switching = true; ready = false; ++selection;
+  $('dataset').disabled = $('mode').disabled = true;
+  status('Loading terrain…');
+  try {
+    const next = catalog[key];
+    const previous = $('mode').value;
+    const name = next.modes[previous] ? previous : Object.keys(next.modes)[0];
+    const [figure, mode] = await Promise.all([load(next.figure), load(next.modes[name])]);
+    Object.assign(figure.data[0], mode);
+    settings = next;
+    perspective(settings.camera);
+    figure.layout.scene.camera = perspective(figure.layout.scene.camera || clone(settings.camera));
+    figure.layout.scene.aspectratio = { ...settings.aspect, z: settings.aspect.z * Number($('exag').value) };
+    Plotly.purge(gd);
+    await Plotly.newPlot(gd, figure.data, figure.layout, { responsive: true, displaylogo: false, scrollZoom: true, displayModeBar: false });
+    $('mode').replaceChildren();
+    for (const label of Object.keys(next.modes)) $('mode').add(new Option(label, label));
+    $('mode').value = name;
+    contours = false; $('contour').classList.remove('active'); ready = true; nav('pan');
+    status('Terrain loaded: ' + next.label);
+    if (currentView === 'park') requestAnimationFrame(() => Plotly.Plots.resize(gd));
+  } catch (error) { status('Terrain load failed: ' + error.message); }
+  finally { switching = false; $('dataset').disabled = $('mode').disabled = false; }
+}
+$('dataset').onchange = () => switchTerrain($('dataset').value);
+function initTerrain() {
+  if (terrainInitPromise) return terrainInitPromise;
+  terrainInitPromise = (async () => {
+    try {
+      catalog = (await load('settings.json')).datasets;
+      $('dataset').replaceChildren();
+      for (const [key, data] of Object.entries(catalog)) $('dataset').add(new Option(data.label, key));
+      await switchTerrain(Object.keys(catalog)[0]);
+    } catch (error) { status('Terrain error: ' + error.message); }
+    finally { terrainInitPromise = null; }
+  })();
+  return terrainInitPromise;
+}
+initTerrain();
+window.addEventListener('resize', () => {
+  if (ready && currentView === 'park') Plotly.Plots.resize(gd);
+  if (currentView === 'region') mapZoom(1);
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
+    .then(registration => registration.update().catch(() => {}))
+    .catch(error => console.warn('Offline cache unavailable:', error));
+}
+</script>
+</body>
+</html>
