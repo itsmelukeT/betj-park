@@ -1,16 +1,18 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><title>Betjeman Park</title><script src="plotly.min.js"></script><style>
 *{box-sizing:border-box}body{margin:0;font:15px system-ui;background:white;display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}header,nav{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:6px;background:#eef1eb}button,select{font:inherit;min-height:44px;padding:6px 12px;border:1px solid #aab4a7;border-radius:8px;background:white;color:#243a25}button.active{background:#385b32;color:white}main{flex:1;min-height:0;position:relative}#plot,#region{position:absolute;inset:0}#region{overflow:auto;touch-action:pan-x pan-y;text-align:center}#region img{max-width:100%;max-height:100%;object-fit:contain}#plot{touch-action:none}footer{text-align:center;font-size:11px;padding:5px;background:#385b32;color:white}[hidden]{display:none!important}
-</style></head><body><header><button id="regionalTab">Regional overview</button><button id="parkTab" class="active">Park detail</button></header><main><div id="region" hidden><img id="map" src="regional.png" alt="Labelled regional terrain map"></div><div id="plot"></div></main><nav id="controls"><select id="mode" aria-label="Colour mode"></select><select id="exag" aria-label="Vertical exaggeration"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select><button id="pan" class="active">Pan</button><button id="orbit">Rotate</button><button id="plus">+</button><button id="minus">−</button><button id="plan">Plan</button><button id="reset">Reset</button><button id="contour">Contours</button></nav><nav id="mapControls" hidden><button id="mapPlus">Map +</button><button id="mapMinus">Map −</button><button id="mapReset">Fit map</button></nav><footer id="status">Loading viewer…</footer><script>
+</style></head><body><header><button id="regionalTab">Regional overview</button><button id="parkTab" class="active">Park detail</button></header><main><div id="region" hidden><img id="map" src="regional.png" alt="Labelled regional terrain map"></div><div id="plot"></div></main><nav id="controls"><select id="dataset" aria-label="Terrain resolution"></select><select id="mode" aria-label="Colour mode"></select><select id="exag" aria-label="Vertical exaggeration"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select><button id="pan" class="active">Pan</button><button id="orbit">Rotate</button><button id="plus">+</button><button id="minus">−</button><button id="plan">Plan</button><button id="reset">Reset</button><button id="contour">Contours</button></nav><nav id="mapControls" hidden><button id="mapPlus">Map +</button><button id="mapMinus">Map −</button><button id="mapReset">Fit map</button></nav><footer id="status">Loading viewer…</footer><script>
 const $=id=>document.getElementById(id); const gd=$('plot'); let settings,ready=false,contours=false,mapScale=1; const attribution='Environment Agency LiDAR 2022 | © OpenStreetMap contributors';
 async function load(name){const r=await fetch(name);if(!r.ok)throw Error(name+' '+r.status);return r.json()}
-function status(s){$('status').textContent=s+' | '+attribution}
+function status(s){$('status').textContent=s+' | Interpolation v4 | '+attribution}
 function view(park){$('plot').hidden=!park;$('region').hidden=park;$('controls').hidden=!park;$('mapControls').hidden=park;$('parkTab').classList.toggle('active',park);$('regionalTab').classList.toggle('active',!park);if(park&&ready)requestAnimationFrame(()=>Plotly.Plots.resize(gd))}
 $('parkTab').onclick=()=>view(true);$('regionalTab').onclick=()=>view(false);
 function mapZoom(f){mapScale=Math.max(1,Math.min(5,mapScale*f));const img=$('map');img.style.maxWidth=mapScale===1?'100%':'none';img.style.maxHeight=mapScale===1?'100%':'none';img.style.width=mapScale===1?'auto':($('region').clientWidth*mapScale)+'px'}
 $('mapPlus').onclick=()=>mapZoom(1.4);$('mapMinus').onclick=()=>mapZoom(1/1.4);$('mapReset').onclick=()=>{mapScale=1;mapZoom(1)};
-function camera(){return JSON.parse(JSON.stringify(gd._fullLayout.scene.camera))}
+function camera(){const scene=gd._fullLayout.scene;const live=scene._scene;const c=live&&typeof live.getCamera==='function'?live.getCamera():scene.camera;return JSON.parse(JSON.stringify(c))}
+function perspective(c){c.projection={type:'perspective'};return c}
+function scaledCamera(c,f){const e=c.eye,d=Math.hypot(e.x,e.y,e.z);if(!Number.isFinite(d)||d<1e-8)throw Error('Invalid camera distance');const k=Math.max(.15,Math.min(12,d*f))/d;c.eye={x:e.x*k,y:e.y*k,z:e.z*k};return perspective(c)}
 function nav(mode){if(!ready)return;Plotly.relayout(gd,{'scene.dragmode':mode});$('pan').classList.toggle('active',mode==='pan');$('orbit').classList.toggle('active',mode==='orbit')}
-function zoom(f){if(!ready)return;const c=camera(),e=c.eye,d=Math.hypot(e.x,e.y,e.z),s=Math.max(.08,Math.min(12,d*f))/d;c.eye={x:e.x*s,y:e.y*s,z:e.z*s};Plotly.relayout(gd,{'scene.camera':c})}
+function zoom(f){if(!ready)return;try{sendPinch(scaledCamera(pinchNext||camera(),f))}catch(e){status('Zoom error: '+e.message)}}
 $('pan').onclick=()=>nav('pan');$('orbit').onclick=()=>nav('orbit');$('plus').onclick=()=>zoom(.8);$('minus').onclick=()=>zoom(1.25);
 $('plan').onclick=()=>{if(!ready)return;const c=camera();c.eye={x:0,y:0,z:Math.hypot(c.eye.x,c.eye.y,c.eye.z)};c.up={x:0,y:1,z:0};Plotly.relayout(gd,{'scene.camera':c});nav('pan')};$('reset').onclick=()=>{if(ready){Plotly.relayout(gd,{'scene.camera':settings.camera});nav('pan')}};
 $('exag').onchange=()=>{if(ready)Plotly.relayout(gd,{'scene.aspectratio':{...settings.aspect,z:settings.aspect.z*Number($('exag').value)}})};
@@ -36,12 +38,27 @@ function installPinch(el, apply, begin, finish){
  for(const name of ['gesturestart','gesturechange','gestureend'])el.addEventListener(name,stop,{capture:true,passive:false});
 }
 let pinchCamera=null, pinchBusy=false, pinchNext=null;
-function sendPinch(c){pinchNext=c;if(pinchBusy)return;pinchBusy=true;(async()=>{try{while(pinchNext){const next=pinchNext;pinchNext=null;await Plotly.relayout(gd,{'scene.camera':next})}}finally{pinchBusy=false}})().catch(console.error)}
-installPinch(gd,ratio=>{if(!pinchCamera)return;const c=JSON.parse(JSON.stringify(pinchCamera)),e=c.eye,d=Math.hypot(e.x,e.y,e.z),s=Math.max(.08,Math.min(12,d/ratio))/d;c.eye={x:e.x*s,y:e.y*s,z:e.z*s};sendPinch(c)},()=>{pinchCamera=ready?camera():null; // release any native single-finger drag
- if(ready)gd.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+function sendPinch(c){pinchNext=c;if(pinchBusy)return;pinchBusy=true;(async()=>{try{while(pinchNext){const next=pinchNext;pinchNext=null;await Plotly.relayout(gd,{'scene.camera':next})}}finally{pinchBusy=false}})().catch(e=>status('Camera update failed: '+e.message))}
+installPinch(gd,ratio=>{if(!pinchCamera)return;const c=JSON.parse(JSON.stringify(pinchCamera));sendPinch(scaledCamera(c,1/ratio))},()=>{pinchCamera=ready?camera():null; // release any native single-finger drag
+ if(ready)document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
 },()=>{pinchCamera=null});
 let mapStart=1;
 installPinch($('region'),ratio=>mapZoom(mapStart*ratio/mapScale),()=>{mapStart=mapScale},()=>{});
 
-async function init(){try{const [f,s]=await Promise.all([load('figure.json'),load('settings.json')]);settings=s;for(const name of Object.keys(s.modes))$('mode').add(new Option(name,name));await Plotly.newPlot(gd,f.data,f.layout,{responsive:true,displaylogo:false,scrollZoom:true,displayModeBar:false});ready=true;status('Viewer loaded');if('serviceWorker' in navigator){const reg=await navigator.serviceWorker.register('service-worker.js',{updateViaCache:'none'});await navigator.serviceWorker.ready;await reg.update().catch(()=>{});const check=()=>{if(navigator.serviceWorker.controller)status('Offline viewer ready')};navigator.serviceWorker.addEventListener('controllerchange',check);check()}}catch(e){status('Error: '+e.message)}}init();window.addEventListener('resize',()=>{if(ready&&!gd.hidden)Plotly.Plots.resize(gd)});
+let catalog, switching=false;
+async function switchTerrain(key){
+ if(switching)return; switching=true; ready=false; $('dataset').disabled=true; $('mode').disabled=true;
+ try{
+  const next=catalog[key]; const previous=$('mode').value;
+  const name=next.modes[previous]?previous:Object.keys(next.modes)[0];
+  const [f,m]=await Promise.all([load(next.figure),load(next.modes[name])]);
+  Object.assign(f.data[0],m); settings=next; perspective(settings.camera); f.layout.scene.camera=perspective(f.layout.scene.camera);
+  f.layout.scene.aspectratio={...settings.aspect,z:settings.aspect.z*Number($('exag').value)};
+  Plotly.purge(gd); await Plotly.newPlot(gd,f.data,f.layout,{responsive:true,displaylogo:false,scrollZoom:true,displayModeBar:false});
+  $('mode').replaceChildren(); for(const name of Object.keys(next.modes))$('mode').add(new Option(name,name)); $('mode').value=name;
+  contours=false; $('contour').classList.remove('active'); ready=true; nav('pan'); status('Terrain loaded: '+next.label);
+ }catch(e){status('Terrain load failed: '+e.message)}finally{switching=false;$('dataset').disabled=false;$('mode').disabled=false}
+}
+$('dataset').onchange=()=>switchTerrain($('dataset').value);
+async function init(){try{catalog=(await load('settings.json')).datasets;for(const [key,d] of Object.entries(catalog))$('dataset').add(new Option(d.label,key));await switchTerrain(Object.keys(catalog)[0]);if('serviceWorker' in navigator){const reg=await navigator.serviceWorker.register('service-worker.js',{updateViaCache:'none'});await navigator.serviceWorker.ready;await reg.update().catch(()=>{});const check=()=>{if(navigator.serviceWorker.controller)status('Offline viewer ready')};navigator.serviceWorker.addEventListener('controllerchange',check);check()}}catch(e){status('Error: '+e.message)}}init();window.addEventListener('resize',()=>{if(ready&&!gd.hidden)Plotly.Plots.resize(gd)});
 </script></body></html>
