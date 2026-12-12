@@ -1,8 +1,8 @@
 'use strict';
 // Change this name whenever the cached terrain assets or site code change.
-const NAME = 'betjeman-park-drone-v1';
+const NAME = 'betjeman-park-drone-local-v4';
 const ASSETS = [
-  'index.html', 'settings.json', 'plotly.min.js', 'regional.png',
+  'index.html', 'drone-viewer.js?v=4', 'settings.json', 'plotly.min.js', 'regional.png',
   'manifest.json', 'icon-192.png', 'icon-512.png',
   ...['native', 'linear', 'cubic'].flatMap(type => [
     `figure-${type}.json`,

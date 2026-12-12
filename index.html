@@ -22,7 +22,7 @@
     #plot { touch-action: none; }
     #dronePanel { background: #e9ede7; }
     #droneViewer { display: block; width: 100%; height: 100%; }
-    #droneMessage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(90%, 420px); text-align: center; background: #fff; color: #243a25; padding: 16px; border-radius: 10px; pointer-events: none; }
+    #droneMessage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(90%, 420px); text-align: center; background: #fff; color: #243a25; padding: 16px; border-radius: 10px; pointer-events: none; overflow-wrap: anywhere; max-height: 85%; overflow: auto; }
     footer { text-align: center; font-size: 11px; padding: 5px; background: #385b32; color: white; }
     [hidden] { display: none !important; }
   </style>
@@ -58,7 +58,7 @@ const gd = $('plot');
 const viewer = $('droneViewer');
 const attribution = 'Environment Agency LiDAR 2022 | © OpenStreetMap contributors';
 const MODEL_URL = './stream.glb';
-const VIEWER_LIBRARY = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js';
+const VIEWER_LIBRARIES = ['./drone-viewer.js?v=4'];
 const DEFAULT_ORBIT = '45deg 55deg 105%';
 let settings, catalog, ready = false, contours = false, mapScale = 1;
 let switching = false, selection = 0, currentView = 'park';
@@ -111,9 +111,22 @@ $('droneTab').onclick = () => showView('drone');
 function loadViewerLibrary() {
   if (customElements.get('model-viewer')) return Promise.resolve();
   if (!libraryPromise) {
-    libraryPromise = import(VIEWER_LIBRARY)
-      .then(() => customElements.whenDefined('model-viewer'))
-      .catch(error => { libraryPromise = null; throw error; });
+    libraryPromise = (async () => {
+      const failures = [];
+      for (const url of VIEWER_LIBRARIES) {
+        try {
+          if (customElements.get('model-viewer')) return;
+          await import(url);
+          if (customElements.get('model-viewer')) return;
+          throw new Error('Custom element was not registered');
+        } catch (error) {
+          if (customElements.get('model-viewer')) return;
+          failures.push(url + ': ' + (error.message || String(error)));
+          console.warn('Viewer source failed:', url, error);
+        }
+      }
+      throw new Error(failures.join(' | '));
+    })().catch(error => { libraryPromise = null; throw error; });
   }
   return libraryPromise;
 }
@@ -138,7 +151,7 @@ async function startDrone() {
     viewer.setAttribute('src', MODEL_URL);
   } catch (error) {
     droneLoading = false;
-    setDroneStatus('Could not load the 3D viewer. Check your internet connection and retry.', true);
+    setDroneStatus('3D viewer library failed to initialise. Check that drone-viewer.js is uploaded alongside index.html. Details: ' + (error.message || String(error)), true);
     $('droneRetry').hidden = false;
     console.error(error);
   }
@@ -159,7 +172,7 @@ viewer.addEventListener('error', event => {
   droneLoading = droneReady = false;
   enableDroneControls(false);
   stopRotation();
-  setDroneStatus('Unable to display the model. Check that stream.glb is uploaded, valid and small enough for this device.', true);
+  setDroneStatus('Unable to display the model: ' + (event.detail?.message || 'Check stream.glb and WebGL support.'), true);
   $('droneRetry').hidden = false;
   console.error('Drone model error', event.detail);
 });
