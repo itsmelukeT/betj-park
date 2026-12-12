@@ -1,0 +1,1 @@
+{"modes":{"Microtopography":"mode-0.json","Elevation":"mode-1.json","Local relief":"mode-2.json","Fine relief":"mode-3.json","Hillshade":"mode-4.json","Slope":"mode-5.json"},"aspect":{"x":1,"y":1.0,"z":0.0392006711417616},"camera":{"eye":{"x":0,"y":0,"z":1.8},"up":{"x":0,"y":1,"z":0},"center":{"x":0,"y":0,"z":0},"projection":{"type":"orthographic"}}}
